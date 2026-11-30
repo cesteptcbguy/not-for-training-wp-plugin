@@ -8,3 +8,5 @@ phpcs.xml
 phpunit.xml
 *.zip
 .DS_Store
+docs/images/
+docs/explainer/

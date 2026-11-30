@@ -1,4 +1,5 @@
 # Files and folders left out of the WordPress.org release (bin/build.sh, 10up deploy action).
+/.claude
 /.git
 /.github
 /.wordpress-org
@@ -26,4 +27,6 @@ phpcs.xml.dist
 phpunit.xml
 phpunit.xml.dist
 README.md
+CLAUDE.md
+AGENTS.md
 *.zip

@@ -5,7 +5,7 @@ Tags: ai, robots.txt, crawlers, copyright, privacy
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.1.0-beta.2
+Stable tag: 0.1.0-beta.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -82,6 +82,8 @@ It catches the common problems:
 * A caching plugin serving old pages.
 * Search engines blocked by a setting.
 * A server that drops copyright info from resized images.
+
+It also gives you a heads-up when your full-size originals are still on your site at an address someone could guess, and how many there are.
 
 When something's wrong, it says what to do. It gives you the rules to copy or the file to download.
 
@@ -173,7 +175,7 @@ Its settings and everything else it stored are removed. Images it changed stay a
 == Screenshots ==
 
 1. The settings page with the status check and AI bot rules.
-2. The "Is it working?" section with every check passing.
+2. The "Is it working?" section with every check passing, and a heads-up about full-size originals.
 3. Image settings: size cap, location data, and image saving.
 
 == Changelog ==
@@ -188,4 +190,4 @@ Its settings and everything else it stored are removed. Images it changed stay a
 * Optional removal of full-size originals.
 * Settings page and a one-time setup notice.
 * "Is it working?" status check on the settings page, and Site Health tests.
-* "Make images harder to save": no dragging, right-click saving or long-press save menu on images, for visitors. Covers every image except logos, profile pictures, emoji and small icons, or only standard WordPress image blocks.
+* "Make images harder to save": no dragging, right-click saving or long-press save menu on images, for visitors. Covers every image except logos, images that link to the home page, profile pictures, emoji and small icons, or only standard WordPress image blocks.
