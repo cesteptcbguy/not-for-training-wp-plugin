@@ -8,7 +8,9 @@
  * and images in buttons (the default "all" scope), or only the common
  * WordPress and gallery plugin images ("common"), plus any custom
  * selectors. Images shown smaller than 64px on either side keep their
- * normal menu, so icons and small UI images aren't affected.
+ * normal menu, so icons and small UI images aren't affected. Images inside
+ * a link to the home page are left alone in both scopes: that's how
+ * nearly every theme marks up its logo, whatever classes it uses.
  *
  * Front end only, for people who can't upload files: the site's own
  * authors and editors can still save their images. One inline style and
@@ -47,6 +49,56 @@ function notfortraining_save_friction_exclusions() {
 		'#wpadminbar img',
 		'button img',
 	);
+}
+
+/**
+ * The home page as the script compares links to it: host (lowercase,
+ * without "www.", with a non-default port) and path without trailing
+ * slashes ("" for a site at the domain root).
+ *
+ * @return array{host: string, path: string}
+ */
+function notfortraining_save_friction_home() {
+	$parts = wp_parse_url( home_url( '/' ) );
+	$host  = strtolower( (string) ( $parts['host'] ?? '' ) );
+	$host  = (string) preg_replace( '/^www\./', '', $host );
+	if ( ! empty( $parts['port'] ) ) {
+		$host .= ':' . (int) $parts['port'];
+	}
+	return array(
+		'host' => $host,
+		'path' => rtrim( (string) ( $parts['path'] ?? '' ), '/' ),
+	);
+}
+
+/**
+ * Selectors for images inside a link to the home page, for the CSS
+ * exclusion rule. CSS can only compare href text, so this covers the usual
+ * spellings: an href ending in "//host" plus the home path, with or without
+ * "www." and the trailing slash (so http, https and scheme-relative links
+ * alike), the root-relative path, and a bare "/". The script compares the
+ * resolved link instead, so it also catches spellings this list misses.
+ *
+ * @return string[]
+ */
+function notfortraining_save_friction_home_link_selectors() {
+	$home = notfortraining_save_friction_home();
+	// Drop anything that could end the attribute string or the inline <style>.
+	$host = str_replace( array( '"', '\\', '<', '>' ), '', $home['host'] );
+	$path = str_replace( array( '"', '\\', '<', '>' ), '', $home['path'] );
+
+	$selectors = array();
+	foreach ( array( $host, 'www.' . $host ) as $h ) {
+		foreach ( array( '', '/' ) as $slash ) {
+			$selectors[] = 'a[href$="//' . $h . $path . $slash . '"] img';
+		}
+	}
+	if ( '' !== $path ) {
+		$selectors[] = 'a[href="' . $path . '"] img';
+		$selectors[] = 'a[href="' . $path . '/"] img';
+	}
+	$selectors[] = 'a[href="/"] img';
+	return $selectors;
 }
 
 /**
@@ -125,15 +177,22 @@ function notfortraining_save_friction_applies() {
  * The inline CSS. The covered images and custom selectors are separate
  * rules, so a custom selector a browser rejects only drops its own rule.
  * Exclusions use :not() with a selector list; a browser too old for that
- * drops the rule, and the script still covers the images.
+ * drops the rule, and the script still covers the images. In the "all"
+ * scope the exclusions also list images in links to the home page; the
+ * "common" scope has no exclusion rule, so there only the script skips
+ * them.
  *
  * @return string
  */
 function notfortraining_save_friction_css() {
 	$selectors    = notfortraining_save_friction_selectors();
 	$declarations = '{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}';
-	$covered      = '' !== $selectors['skip'] ? $selectors['covered'] . ':not(' . $selectors['skip'] . ')' : $selectors['covered'];
-	$css          = $covered . $declarations;
+	$covered      = $selectors['covered'];
+	if ( '' !== $selectors['skip'] ) {
+		$skip     = array_merge( array( $selectors['skip'] ), notfortraining_save_friction_home_link_selectors() );
+		$covered .= ':not(' . implode( ',', $skip ) . ')';
+	}
+	$css = $covered . $declarations;
 	if ( '' !== $selectors['custom'] ) {
 		$css .= $selectors['custom'] . $declarations;
 	}
@@ -144,20 +203,30 @@ function notfortraining_save_friction_css() {
  * The inline script: one listener each for contextmenu and dragstart on
  * the document, so images added later (lightboxes, infinite scroll) are
  * covered too. The target is covered if it matches a custom selector, or
- * matches the covered selector and no exclusion. Then, if it's shown
- * smaller than the minimum size on either side, it's left alone. Custom
- * selectors are only used if the browser accepts them.
+ * matches the covered selector, no exclusion, and isn't inside a link to
+ * the home page. Then, if it's shown smaller than the minimum size on
+ * either side, it's left alone. Custom selectors are only used if the
+ * browser accepts them.
+ *
+ * A home page link (h) is one whose href is exactly "/", or whose resolved
+ * URL is http(s), has no query string, and has the home page's host
+ * (ignoring case and "www.") and path (ignoring trailing slashes). A
+ * "#fragment" doesn't matter.
  *
  * @return string
  */
 function notfortraining_save_friction_js() {
 	$selectors = notfortraining_save_friction_selectors();
+	$home      = notfortraining_save_friction_home();
 	$min       = (int) notfortraining_save_friction_min_size();
-	return '(function(d,s,x,c){if(c){try{d.querySelector(c)}catch(e){c=""}}'
-		. 'function f(e){var t=e.target,r;if(!t||!t.matches||!(c&&t.matches(c)||t.matches(s)&&!(x&&t.matches(x))))return;'
+	return '(function(d,s,x,c,H,P){if(c){try{d.querySelector(c)}catch(e){c=""}}'
+		. 'function h(t){var a=t.closest("a[href]");return!!a&&(a.getAttribute("href")=="/"||!a.search&&/^https?:$/.test(a.protocol)'
+		. '&&a.host.toLowerCase().replace(/^www\./,"")==H&&a.pathname.replace(/\/+$/,"")==P)}'
+		. 'function f(e){var t=e.target,r;if(!t||!t.matches||!(c&&t.matches(c)||t.matches(s)&&!(x&&t.matches(x))&&!h(t)))return;'
 		. 'r=t.getBoundingClientRect();if(r.width<' . $min . '||r.height<' . $min . ')return;e.preventDefault()}'
 		. 'd.addEventListener("contextmenu",f);d.addEventListener("dragstart",f)})(document,'
-		. wp_json_encode( $selectors['covered'] ) . ',' . wp_json_encode( $selectors['skip'] ) . ',' . wp_json_encode( $selectors['custom'] ) . ');';
+		. wp_json_encode( $selectors['covered'] ) . ',' . wp_json_encode( $selectors['skip'] ) . ',' . wp_json_encode( $selectors['custom'] ) . ','
+		. wp_json_encode( $home['host'] ) . ',' . wp_json_encode( $home['path'] ) . ');';
 }
 
 /**

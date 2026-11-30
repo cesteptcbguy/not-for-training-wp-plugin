@@ -153,6 +153,25 @@ class NotForTraining_Test_Save_Friction extends NotForTraining_TestCase {
 	}
 
 	/**
+	 * The test site's host, as the script compares it.
+	 *
+	 * @return string
+	 */
+	private function host() {
+		return wp_parse_url( home_url(), PHP_URL_HOST ) . ( wp_parse_url( home_url(), PHP_URL_PORT ) ? ':' . wp_parse_url( home_url(), PHP_URL_PORT ) : '' );
+	}
+
+	/**
+	 * The home page link selectors for the test site, as printed.
+	 *
+	 * @return string
+	 */
+	private function home_links() {
+		$h = $this->host();
+		return 'a[href$="//' . $h . '"] img,a[href$="//' . $h . '/"] img,a[href$="//www.' . $h . '"] img,a[href$="//www.' . $h . '/"] img,a[href="/"] img';
+	}
+
+	/**
 	 * The "common" list, as printed.
 	 *
 	 * @return string
@@ -197,14 +216,14 @@ class NotForTraining_Test_Save_Friction extends NotForTraining_TestCase {
 
 		$this->go_to( home_url( '/' ) );
 		$out = $this->enqueue();
-		$this->assertSame( 'img:not(' . $this->exclusions() . ')' . $this->declarations(), $out['css'] );
-		$this->assertStringContainsString( '(document,"img",' . wp_json_encode( $this->exclusions() ) . ',"");', $out['js'] );
+		$this->assertSame( 'img:not(' . $this->exclusions() . ',' . $this->home_links() . ')' . $this->declarations(), $out['css'] );
+		$this->assertStringContainsString( '(document,"img",' . wp_json_encode( $this->exclusions() ) . ',"","' . $this->host() . '","");', $out['js'] );
 		foreach ( array( '.custom-logo', '.wp-block-site-logo img', '.site-logo img', '[class*=\\"logo\\"] > img', '[class*=\\"logo\\"] > a > img', 'img.avatar', 'img.emoji', 'img.wp-smiley', '#wpadminbar img', 'button img' ) as $exclusion ) {
 			$this->assertStringContainsString( $exclusion, $out['js'], $exclusion );
 		}
 		$this->assertStringNotContainsString( 'logo"] img', $out['css'], 'A loose logo match would cover <body class="wp-custom-logo"> and so every image.' );
 		$this->assertStringContainsString( 'r=t.getBoundingClientRect();if(r.width<64||r.height<64)return;', $out['js'] );
-		$this->assertStringContainsString( '!(c&&t.matches(c)||t.matches(s)&&!(x&&t.matches(x)))', $out['js'] );
+		$this->assertStringContainsString( '!(c&&t.matches(c)||t.matches(s)&&!(x&&t.matches(x))&&!h(t))', $out['js'] );
 	}
 
 	/**
@@ -224,9 +243,60 @@ class NotForTraining_Test_Save_Friction extends NotForTraining_TestCase {
 		$this->go_to( home_url( '/' ) );
 		$out = $this->enqueue();
 		$this->assertSame( $this->common_list() . $this->declarations(), $out['css'] );
-		$this->assertStringContainsString( '(document,' . wp_json_encode( $this->common_list() ) . ',"","");', $out['js'] );
+		$this->assertStringContainsString( '(document,' . wp_json_encode( $this->common_list() ) . ',"","","' . $this->host() . '","");', $out['js'] );
+		$this->assertStringNotContainsString( 'a[href=', $out['css'], 'No exclusion rule in this scope.' );
+		$this->assertStringContainsString( '&&!h(t)', $out['js'], 'The script skips home page links in both scopes.' );
 		$this->assertStringNotContainsString( 'img.avatar', $out['css'] . $out['js'] );
 		$this->assertStringContainsString( 'if(r.width<64||r.height<64)return;', $out['js'], 'The size check applies to both scopes.' );
+	}
+
+	/**
+	 * The home page as the script compares it: host without "www." and in
+	 * lowercase, a non-default port kept, path without trailing slashes.
+	 * The CSS list follows a subfolder install's path, and keeps a bare "/".
+	 */
+	public function test_home_link_matching() {
+		$this->assertSame(
+			array(
+				'host' => $this->host(),
+				'path' => '',
+			),
+			notfortraining_save_friction_home()
+		);
+		$this->assertSame( explode( ',', $this->home_links() ), notfortraining_save_friction_home_link_selectors() );
+
+		$home = 'https://WWW.Example.org:8443/blog/';
+		$cb   = static function () use ( &$home ) {
+			return $home;
+		};
+		add_filter( 'pre_option_home', $cb );
+		$this->assertSame(
+			array(
+				'host' => 'example.org:8443',
+				'path' => '/blog',
+			),
+			notfortraining_save_friction_home()
+		);
+		$selectors = notfortraining_save_friction_home_link_selectors();
+		$this->assertSame(
+			array(
+				'a[href$="//example.org:8443/blog"] img',
+				'a[href$="//example.org:8443/blog/"] img',
+				'a[href$="//www.example.org:8443/blog"] img',
+				'a[href$="//www.example.org:8443/blog/"] img',
+				'a[href="/blog"] img',
+				'a[href="/blog/"] img',
+				'a[href="/"] img',
+			),
+			$selectors
+		);
+
+		$this->assertStringEndsWith( ',"example.org:8443","\\/blog");', notfortraining_save_friction_js() );
+
+		// Nothing in the home URL can end the attribute or the <style>.
+		$home = 'https://example.org/a"b<c>/';
+		$this->assertSame( 'a[href="/abc/"] img', notfortraining_save_friction_home_link_selectors()[5] );
+		remove_filter( 'pre_option_home', $cb );
 	}
 
 	/**
@@ -235,7 +305,7 @@ class NotForTraining_Test_Save_Friction extends NotForTraining_TestCase {
 	 */
 	public function test_custom_selectors_appended() {
 		foreach ( array(
-			'all'    => 'img:not(' . $this->exclusions() . ')',
+			'all'    => 'img:not(' . $this->exclusions() . ',' . $this->home_links() . ')',
 			'common' => $this->common_list(),
 		) as $scope => $covered ) {
 			$this->set_settings(
@@ -249,7 +319,8 @@ class NotForTraining_Test_Save_Friction extends NotForTraining_TestCase {
 			$this->go_to( home_url( '/' ) );
 			$out = $this->enqueue();
 			$this->assertSame( $covered . $this->declarations() . '.portfolio img, .hero img' . $this->declarations(), $out['css'], $scope );
-			$this->assertStringEndsWith( ',".portfolio img, .hero img");', $out['js'], $scope );
+			$this->assertStringEndsWith( ',".portfolio img, .hero img","' . $this->host() . '","");', $out['js'], $scope );
+			$this->assertStringContainsString( '!(c&&t.matches(c)||', $out['js'], 'Custom selectors cover images even in home page links.' );
 			$this->assertStringContainsString( 'if(c){try{d.querySelector(c)}catch(e){c=""}}', $out['js'], $scope );
 		}
 	}
@@ -271,14 +342,15 @@ class NotForTraining_Test_Save_Friction extends NotForTraining_TestCase {
 	}
 
 	/**
-	 * The size stays tiny.
+	 * The size stays tiny: under 1.25 KB with the home page link rules,
+	 * which take about 430 bytes.
 	 */
 	public function test_size() {
 		$this->go_to( home_url( '/' ) );
 		foreach ( array( 'all', 'common' ) as $scope ) {
 			$this->set_settings( array( 'save_friction_scope' => $scope ) );
 			$out = $this->enqueue();
-			$this->assertLessThan( 1024, strlen( $out['css'] ) + strlen( $out['js'] ), $scope );
+			$this->assertLessThan( 1280, strlen( $out['css'] ) + strlen( $out['js'] ), $scope );
 		}
 	}
 

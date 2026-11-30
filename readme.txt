@@ -55,7 +55,7 @@ Google's AI Overviews use the same crawler as Google search, so they can't be bl
 * **Only standard WordPress image blocks.** Use this if covering every image causes a problem on your site.
 * **Extra images to cover.** For web people. Leave this blank unless some images on your site aren't covered. Use CSS selectors, separated by commas.
 
-By default it covers every image on your pages, whatever your theme. It leaves alone your site logo, profile pictures, emoji, and anything shown smaller than 64 pixels, such as icons. The standard setting covers images in posts and pages, galleries, featured images, lightboxes, WooCommerce product galleries and Elementor images. Clicking still works, so lightboxes, product zoom and linked images behave as before. Anyone who can upload files to your site, such as authors and admins, doesn't get it at all.
+By default it covers every image on your pages, whatever your theme. It leaves alone your site logo, any image that links to your home page (which is how most themes show a logo), profile pictures, emoji, and anything shown smaller than 64 pixels, such as icons. The standard setting covers images in posts and pages, galleries, featured images, lightboxes, WooCommerce product galleries and Elementor images. Clicking still works, so lightboxes, product zoom and linked images behave as before. Anyone who can upload files to your site, such as authors and admins, doesn't get it at all.
 
 = Setup notice =
 
@@ -110,7 +110,7 @@ The plugin doesn't collect any data, set cookies or contact any outside service.
 
 Yes. Anyone can take a screenshot, or dig the image out of the page's code. "Make images harder to save" only removes the easy ways: dragging, right-click saving and the long-press menu on phones.
 
-The right-click menu is off on covered images, including images that are links. So "Open in new tab" won't show when someone right-clicks those images. Clicking them still works. Your site logo, profile pictures, emoji and small icons keep their normal menu.
+The right-click menu is off on covered images, including images that are links. So "Open in new tab" won't show when someone right-clicks those images. Clicking them still works. Your site logo, images that link to your home page, profile pictures, emoji and small icons keep their normal menu.
 
 = Covering every image causes a problem on my site. =
 
