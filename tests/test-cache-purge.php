@@ -150,16 +150,44 @@ class NotForTraining_Test_Cache_Purge extends NotForTraining_TestCase {
 	}
 
 	/**
-	 * Saves from anywhere but the settings page, and activation,
-	 * deactivation and "Check again", never purge.
+	 * Activation and deactivation purge once each, with no settings
+	 * notice, whether or not any setting changed.
+	 */
+	public function test_activation_and_deactivation_purge() {
+		add_action( 'cache_enabler_clear_complete_cache', array( __CLASS__, 'spy' ) );
+
+		notfortraining_activate();
+		$this->assertSame( 1, self::$calls );
+		$this->assertTrue( notfortraining_cache_recently_purged() );
+
+		delete_transient( notfortraining_purge_transient() );
+		notfortraining_deactivate();
+		$this->assertSame( 2, self::$calls );
+		$this->assertTrue( notfortraining_cache_recently_purged() );
+
+		notfortraining_activate();
+		$this->assertSame( 3, self::$calls );
+		$this->assertNull( $this->notice() );
+	}
+
+	/**
+	 * No cache plugin: activation and deactivation do nothing extra.
+	 */
+	public function test_activation_without_cache_plugin() {
+		notfortraining_deactivate();
+		notfortraining_activate(); // Last, so the rewrite rule stays registered for later tests.
+		$this->assertFalse( get_transient( notfortraining_purge_transient() ) );
+	}
+
+	/**
+	 * Saves from anywhere but the settings page, "Check again", cron
+	 * and uninstall never purge.
 	 */
 	public function test_never_purges_elsewhere() {
 		add_action( 'cache_enabler_clear_complete_cache', array( __CLASS__, 'spy' ) );
 
 		update_option( 'notfortraining_settings', array_merge( notfortraining_defaults(), array( 'noai_signals' => false ) ) );
-		notfortraining_activate();
-		notfortraining_deactivate();
-		notfortraining_activate();
+		update_option( 'notfortraining_settings', notfortraining_defaults() );
 
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$_REQUEST['_wpnonce'] = wp_create_nonce( 'notfortraining_check_again' );
@@ -175,6 +203,26 @@ class NotForTraining_Test_Cache_Purge extends NotForTraining_TestCase {
 		remove_filter( 'wp_redirect', $throw );
 		unset( $_REQUEST['_wpnonce'] );
 
+		// A save during cron, even one claiming to come from our page.
+		add_filter( 'wp_doing_cron', '__return_true' );
+		$_POST['option_page'] = 'notfortraining';
+		update_option( 'notfortraining_settings', array_merge( notfortraining_defaults(), array( 'tdm_reservation' => false ) ) );
+		unset( $_POST['option_page'] );
+		remove_filter( 'wp_doing_cron', '__return_true' );
+
+		$this->assertSame( 0, self::$calls );
+	}
+
+	/**
+	 * Uninstall never purges.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_uninstall_does_not_purge() {
+		add_action( 'cache_enabler_clear_complete_cache', array( __CLASS__, 'spy' ) );
+		define( 'WP_UNINSTALL_PLUGIN', plugin_basename( NOTFORTRAINING_FILE ) );
+		require dirname( __DIR__ ) . '/uninstall.php';
 		$this->assertSame( 0, self::$calls );
 	}
 

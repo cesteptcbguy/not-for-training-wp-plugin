@@ -46,8 +46,9 @@ register_deactivation_hook( __FILE__, 'notfortraining_deactivate' );
 
 /**
  * Activation: register the tdmrep.json rule and flush, so the URL works
- * right away, and queue the one-time setup notice. Settings aren't stored:
- * until they're first saved, the defaults apply. A site that has saved its
+ * right away, queue the one-time setup notice, and clear page caches so
+ * cached pages pick up the no-AI tags. Settings aren't stored: until
+ * they're first saved, the defaults apply. A site that has saved its
  * settings before ("done") doesn't see the notice again.
  */
 function notfortraining_activate() {
@@ -55,14 +56,17 @@ function notfortraining_activate() {
 	flush_rewrite_rules( false );
 	update_option( 'notfortraining_rewrite_version', NOTFORTRAINING_REWRITE_VERSION, false );
 	add_option( 'notfortraining_setup_notice', 'pending', '', false );
+	notfortraining_purge_page_caches();
 }
 
 /**
  * Deactivation: drop the tdmrep.json rule and flush, so the URL stops
- * routing to WordPress once the plugin is off.
+ * routing to WordPress once the plugin is off, and clear page caches so
+ * cached pages stop carrying the plugin's tags.
  */
 function notfortraining_deactivate() {
 	notfortraining_remove_rewrite_rules();
 	flush_rewrite_rules( false );
 	delete_option( 'notfortraining_rewrite_version' );
+	notfortraining_purge_page_caches();
 }

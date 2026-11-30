@@ -84,9 +84,13 @@ Checked on a cached post with an image block and a gallery, as a logged-out visi
 - **LiteSpeed Cache:** JS, CSS and HTML minify, JS and CSS combine, including "combine external and inline JS". It moves our inline script and CSS into combined files. OK. "Load JS Deferred" is OK too.
 - **LiteSpeed "Load JS Delayed":** every script waits for the visitor's first interaction, so **the first right-click on an image opened the menu.** **Fixed:** with LiteSpeed active, the save friction script tag gets `data-no-defer="1"`, which LiteSpeed leaves out of combining, deferring and delaying (`includes/compat/litespeed.php`, loaded only when `LSCWP_V` is defined). After the fix, the first right-click is blocked with delay and combine on. The CSS part (`user-select`, the iOS long-press rule) was never delayed.
 
-### Purging on settings save
+### Purging on settings save, activation and deactivation
 
-When the settings page is saved and a setting that changes page output actually changed (no-AI tags, rights-reserved notice, save friction, or its extra selectors), the plugin clears every page cache it finds, then clears its own status cache. Changes to the AI bot mode or the image settings don't purge. Nothing is purged at any other time: not on activation, deactivation, "Check again", cron, or option updates from code. The "Settings saved." notice gets one more line: "Cleared {name}'s page cache so visitors see the change.", or with several, "Cleared the page caches from A, B and C so visitors see the change." Without a cache plugin, the notice is core's plain "Settings saved.".
+When the settings page is saved and a setting that changes page output actually changed (no-AI tags, rights-reserved notice, save friction, or its extra selectors), the plugin clears every page cache it finds, then clears its own status cache. Changes to the AI bot mode or the image settings don't purge.
+
+Activation and deactivation clear every page cache it finds too, with the same purge calls, since the plugin's tags and headers appear or disappear on every page. No notice is shown for these.
+
+Nothing is purged at any other time: not on "Check again", cron, uninstall, or option updates from code. After a settings save, the "Settings saved." notice gets one more line: "Cleared {name}'s page cache so visitors see the change.", or with several, "Cleared the page caches from A, B and C so visitors see the change." Without a cache plugin, the notice is core's plain "Settings saved.".
 
 For 60 seconds after a purge, a missing no-AI tag on the homepage is reported as "Your page cache was just cleared. Some caching plugins take up to a minute to catch up. Check again in a minute." (still "Check this"), and that result is only cached for 60 seconds. After that, the usual message returns.
 

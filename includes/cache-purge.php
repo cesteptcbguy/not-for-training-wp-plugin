@@ -3,9 +3,10 @@
  * Clear page caches when a settings change alters what pages contain, so
  * visitors don't keep getting cached pages without (or with) the change.
  *
- * Only when the settings page is saved, and only if one of the settings
- * that change page output actually changed. Nothing is purged anywhere
- * else: not on activation, deactivation, "Check again" or cron.
+ * When the settings page is saved and one of the settings that change
+ * page output actually changed, and on activation and deactivation (the
+ * plugin's tags and headers appear or disappear on every page). Nothing is
+ * purged anywhere else: not on "Check again", cron or uninstall.
  *
  * @package NotForTraining
  */
@@ -166,6 +167,25 @@ function notfortraining_maybe_purge( $old_value, $new_value ) {
 		return array();
 	}
 
+	$cleared = notfortraining_purge_page_caches();
+	if ( $cleared ) {
+		add_settings_error(
+			'general',
+			'settings_updated',
+			esc_html__( 'Settings saved.', 'not-for-training' ) . '<br>' . esc_html( notfortraining_purge_message( $cleared ) ),
+			'success'
+		);
+	}
+	return $cleared;
+}
+
+/**
+ * Purge every available page cache, and note the time so the status check
+ * allows for caches that take a moment to catch up.
+ *
+ * @return string[] Names of the caches cleared.
+ */
+function notfortraining_purge_page_caches() {
 	$cleared = array();
 	foreach ( notfortraining_cache_purgers() as $purger ) {
 		if ( call_user_func( $purger['available'] ) ) {
@@ -173,15 +193,8 @@ function notfortraining_maybe_purge( $old_value, $new_value ) {
 			$cleared[] = $purger['name'];
 		}
 	}
-
 	if ( $cleared ) {
 		set_transient( notfortraining_purge_transient(), time(), MINUTE_IN_SECONDS );
-		add_settings_error(
-			'general',
-			'settings_updated',
-			esc_html__( 'Settings saved.', 'not-for-training' ) . '<br>' . esc_html( notfortraining_purge_message( $cleared ) ),
-			'success'
-		);
 	}
 	return $cleared;
 }
