@@ -317,3 +317,47 @@ function notfortraining_count_unresized_heic() {
 	}
 	return $count;
 }
+
+/**
+ * How many attachments still have their full-size original on disk: the
+ * metadata names an original_image and that file exists next to the
+ * attached file.
+ *
+ * @return int
+ */
+function notfortraining_count_kept_originals() {
+	$ids = get_posts(
+		array(
+			'post_type'              => 'attachment',
+			'post_status'            => 'any',
+			'fields'                 => 'ids',
+			'posts_per_page'         => -1,
+			'no_found_rows'          => true,
+			'update_post_term_cache' => false,
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Status check, cached for 10 minutes.
+			'meta_query'             => array(
+				array(
+					'key'     => '_wp_attachment_metadata',
+					'value'   => '"original_image"',
+					'compare' => 'LIKE',
+				),
+			),
+		)
+	);
+	if ( ! $ids ) {
+		return 0;
+	}
+	update_meta_cache( 'post', $ids );
+	$count = 0;
+	foreach ( $ids as $id ) {
+		$meta     = wp_get_attachment_metadata( $id );
+		$attached = get_attached_file( $id );
+		if ( empty( $meta['original_image'] ) || ! $attached ) {
+			continue;
+		}
+		if ( is_file( path_join( dirname( $attached ), wp_basename( $meta['original_image'] ) ) ) ) {
+			++$count;
+		}
+	}
+	return $count;
+}

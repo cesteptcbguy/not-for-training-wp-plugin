@@ -111,7 +111,7 @@ function notfortraining_run_status_checks() {
  * @return string[]
  */
 function notfortraining_status_check_ids() {
-	return array( 'robots_served', 'search_open', 'noai_tag', 'tdmrep', 'image_editor', 'page_cache', 'cloudflare', 'other_ai_plugins' );
+	return array( 'robots_served', 'search_open', 'noai_tag', 'tdmrep', 'image_editor', 'originals', 'page_cache', 'cloudflare', 'other_ai_plugins' );
 }
 
 /**
@@ -134,6 +134,8 @@ function notfortraining_run_status_check( $id, $context = null ) {
 			return notfortraining_check_tdmrep( $context );
 		case 'image_editor':
 			return notfortraining_check_image_editor();
+		case 'originals':
+			return notfortraining_check_originals();
 		case 'page_cache':
 			return notfortraining_check_page_cache();
 		case 'cloudflare':
@@ -676,6 +678,27 @@ function notfortraining_check_image_editor() {
 }
 
 /**
+ * 6. originals: the size cap is on but "Only keep the smaller copy" is off, so
+ * the full-size original of each new upload stays on the server, at the
+ * scaled file's URL minus "-scaled". Counts the ones on disk now.
+ *
+ * @return array|null
+ */
+function notfortraining_check_originals() {
+	if ( notfortraining_image_cap() <= 0 || notfortraining_get_option( 'delete_originals' ) ) {
+		return null;
+	}
+
+	$message = __( 'Your full-size originals are still on your site, at a web address someone could guess. If you keep your originals somewhere else, turn on "Only keep the smaller copy."', 'not-for-training' );
+	$count   = notfortraining_count_kept_originals();
+	if ( $count > 0 ) {
+		/* translators: %s: number of images whose full-size original is still on the server. */
+		$message .= ' ' . sprintf( _n( '%s image on your site has its full-size original.', '%s images on your site have their full-size originals.', $count, 'not-for-training' ), number_format_i18n( $count ) );
+	}
+	return notfortraining_status_result( 'originals', 'info', 'originals_kept', $message );
+}
+
+/**
  * The class WordPress picks to edit JPEGs, found the same way an upload
  * does: wp_get_image_editor() on a real 1x1 JPEG shipped with the plugin
  * (only read, never changed).
@@ -755,7 +778,7 @@ function notfortraining_wp_cache_enabled() {
 }
 
 /**
- * 6. page_cache: a page cache is in use (WP_CACHE, or a known plugin).
+ * 7. page_cache: a page cache is in use (WP_CACHE, or a known plugin).
  *
  * @return array|null
  */
@@ -767,7 +790,7 @@ function notfortraining_check_page_cache() {
 }
 
 /**
- * 7. cloudflare: a loopback response came through Cloudflare (cf-ray).
+ * 8. cloudflare: a loopback response came through Cloudflare (cf-ray).
  *
  * @param array $context Loopback context.
  * @return array|null
@@ -786,7 +809,7 @@ function notfortraining_check_cloudflare( array $context ) {
 }
 
 /**
- * 8. other_ai_plugins: another AI-blocking plugin is active.
+ * 9. other_ai_plugins: another AI-blocking plugin is active.
  *
  * @return array|null
  */

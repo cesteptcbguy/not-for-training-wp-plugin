@@ -661,7 +661,74 @@ class NotForTraining_Test_Status extends NotForTraining_TestCase {
 	}
 
 	/*
-	 * 6. page_cache, 8. other_ai_plugins.
+	 * 6. originals.
+	 */
+
+	/**
+	 * An attachment whose metadata names an original_image, with the
+	 * original written to disk or not.
+	 *
+	 * @param string $name    Original file name, without extension.
+	 * @param bool   $on_disk Whether the original exists.
+	 * @return string Path of the original.
+	 */
+	private function attachment_with_original( $name, $on_disk ) {
+		$dir      = wp_upload_dir()['basedir'];
+		$id       = self::factory()->attachment->create_object( $dir . '/' . $name . '-scaled.jpg', 0, array( 'post_mime_type' => 'image/jpeg' ) );
+		$original = $dir . '/' . $name . '.jpg';
+		wp_update_attachment_metadata(
+			$id,
+			array(
+				'width'          => 1600,
+				'height'         => 1200,
+				'file'           => $name . '-scaled.jpg',
+				'sizes'          => array(),
+				'original_image' => $name . '.jpg',
+			)
+		);
+		if ( $on_disk ) {
+			file_put_contents( $original, 'x' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		}
+		return $original;
+	}
+
+	/**
+	 * Cap on, delete_originals off: info, with a count of originals still on
+	 * disk. delete_originals on, or the cap off: nothing.
+	 */
+	public function test_originals_kept() {
+		$base = 'Your full-size originals are still on your site, at a web address someone could guess. If you keep your originals somewhere else, turn on "Only keep the smaller copy."';
+
+		$result = $this->check( 'originals' );
+		$this->assertResult( 'info', 'originals_kept', $result );
+		$this->assertSame( $base, $result['message'] );
+
+		// Gone from disk, or never had an original: not counted.
+		$files = array( $this->attachment_with_original( 'nft-gone', false ) );
+		self::factory()->attachment->create_object( 'small.jpg', 0, array( 'post_mime_type' => 'image/jpeg' ) );
+		$this->assertSame( $base, $this->check( 'originals' )['message'] );
+
+		$files[] = $this->attachment_with_original( 'nft-kept-1', true );
+		$this->assertSame( $base . ' 1 image on your site has its full-size original.', $this->check( 'originals' )['message'] );
+
+		$files[] = $this->attachment_with_original( 'nft-kept-2', true );
+		$this->assertSame( $base . ' 2 images on your site have their full-size originals.', $this->check( 'originals' )['message'] );
+
+		$this->set_settings( array( 'delete_originals' => true ) );
+		$this->assertNull( $this->check( 'originals' ) );
+
+		$this->set_settings( array( 'max_image_size' => 0 ) );
+		$this->assertNull( $this->check( 'originals' ) );
+
+		foreach ( $files as $file ) {
+			if ( is_file( $file ) ) {
+				unlink( $file );
+			}
+		}
+	}
+
+	/*
+	 * 7. page_cache, 9. other_ai_plugins.
 	 */
 
 	/**
@@ -724,7 +791,7 @@ class NotForTraining_Test_Status extends NotForTraining_TestCase {
 	}
 
 	/*
-	 * 7. cloudflare.
+	 * 8. cloudflare.
 	 */
 
 	/**
@@ -781,8 +848,9 @@ class NotForTraining_Test_Status extends NotForTraining_TestCase {
 		$results = notfortraining_run_status_checks();
 		remove_filter( 'wp_image_editors', array( $this, 'fake_imagick' ) );
 
-		$this->assertSame( array( 'robots_served', 'search_open', 'noai_tag', 'tdmrep', 'image_editor' ), wp_list_pluck( $results, 'id' ) );
-		$this->assertSame( array( 'ok' ), array_values( array_unique( wp_list_pluck( $results, 'status' ) ) ) );
+		// The defaults keep originals, which is said as info, not a problem.
+		$this->assertSame( array( 'robots_served', 'search_open', 'noai_tag', 'tdmrep', 'image_editor', 'originals' ), wp_list_pluck( $results, 'id' ) );
+		$this->assertSame( array( 'ok', 'ok', 'ok', 'ok', 'ok', 'info' ), wp_list_pluck( $results, 'status' ) );
 
 		$this->assertCount( 3, $this->requests );
 		$paths = array();
