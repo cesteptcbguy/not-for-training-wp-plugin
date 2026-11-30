@@ -162,7 +162,11 @@ class NotForTraining_Test_Compat extends NotForTraining_TestCase {
 		$this->assertTrue( notfortraining_robots_has_our_rules( $fixed ) );
 		$search = notfortraining_robots_group_for( notfortraining_parse_robots_txt( $fixed ), 'OAI-SearchBot' );
 		$this->assertSame( array( 'allow', '/' ), end( $search['rules'] ) );
-		$this->assertCount( 5, $search['rules'] );
+		$this->assertSame(
+			array( array( 'disallow', '/wp-admin/' ), array( 'allow', '/wp-admin/admin-ajax.php' ), array( 'allow', '/' ) ),
+			$search['rules'],
+			'The search group copies the "*" group AIOSEO built, then Allow: /.'
+		);
 
 		notfortraining_compat_aioseo_unregister();
 		$this->assertSame( 999, has_filter( 'robots_txt', 'notfortraining_robots_txt' ) );

@@ -119,7 +119,7 @@ class NotForTraining_Test_Robots_Txt extends NotForTraining_TestCase {
 
 	/**
 	 * Default mode: training crawlers get Disallow: /, AI search crawlers get
-	 * the "*" group's exceptions then Allow: / last.
+	 * a copy of the "*" group's rules, in order, then Allow: / last.
 	 */
 	public function test_training_mode_groups() {
 		$bots   = notfortraining_get_bots();
@@ -135,8 +135,8 @@ class NotForTraining_Test_Robots_Txt extends NotForTraining_TestCase {
 		$this->assertSame( $bots['search'], $search['agents'] );
 		$this->assertSame(
 			array(
-				'Allow: /wp-admin/admin-ajax.php',
 				'Disallow: /wp-admin/',
+				'Allow: /wp-admin/admin-ajax.php',
 				'Disallow: /*?add-to-cart=',
 				'Disallow: /*?*add-to-cart=',
 				'Allow: /',
@@ -144,6 +144,49 @@ class NotForTraining_Test_Robots_Txt extends NotForTraining_TestCase {
 			$search['rules']
 		);
 		$this->assertSame( 'Allow: /', end( $search['rules'] ), 'Allow: / must be the last rule in the search group.' );
+	}
+
+	/**
+	 * Whatever another plugin adds to the "*" group is copied into the AI
+	 * search group, so those crawlers can't reach folders search engines
+	 * are kept out of (WooCommerce's downloadable product files).
+	 */
+	public function test_search_group_copies_every_star_rule() {
+		$woo = static function ( $output ) {
+			return $output . "Disallow: /wp-content/uploads/wc-logs/\nDisallow: /wp-content/uploads/woocommerce_transient_files/\nDisallow: /wp-content/uploads/woocommerce_uploads/\n";
+		};
+		add_filter( 'robots_txt', $woo, 11 );
+		$robots = $this->robots();
+		$block  = notfortraining_robots_block();
+		remove_filter( 'robots_txt', $woo, 11 );
+
+		$groups = $this->groups( $robots );
+		$star   = $this->group_for( $groups, '*' )['rules'];
+		$search = $this->group_for( $groups, 'OAI-SearchBot' )['rules'];
+
+		$this->assertContains( 'Disallow: /wp-content/uploads/woocommerce_uploads/', $search );
+		$this->assertContains( 'Disallow: /wp-content/uploads/wc-logs/', $search );
+		$this->assertContains( 'Disallow: /wp-content/uploads/woocommerce_transient_files/', $search );
+		$this->assertSame( array_merge( $star, array( 'Allow: /' ) ), $search );
+		$this->assertStringEndsWith( $block, $robots, 'Without a source, the block mirrors what WordPress builds.' );
+		$this->assertTrue( notfortraining_robots_has_our_rules( $robots ) );
+	}
+
+	/**
+	 * Rules that allow everything aren't copied; a "*" group that blocks
+	 * the whole site is copied as is, with no Allow: / after it.
+	 */
+	public function test_search_rules_edge_cases() {
+		$this->assertSame( array( 'Allow: /' ), notfortraining_robots_search_rules( "User-agent: *\nDisallow:\n" ) );
+		$this->assertSame( array( 'Allow: /' ), notfortraining_robots_search_rules( '' ) );
+		$this->assertSame(
+			array( 'Disallow: /a/', 'Disallow: /b/', 'Allow: /' ),
+			notfortraining_robots_search_rules( "User-agent: *\nDisallow: /a/\nAllow: /\n\nUser-agent: Googlebot\nDisallow: /x/\n\nUser-agent: *\nDisallow: /b/\n" )
+		);
+		$this->assertSame( array( 'Disallow: /' ), notfortraining_robots_search_rules( "User-agent: *\nDisallow: /\n" ) );
+
+		$robots = "User-agent: *\nDisallow: /\n\n" . notfortraining_robots_block( null, "User-agent: *\nDisallow: /\n" );
+		$this->assertTrue( notfortraining_robots_has_our_rules( $robots ) );
 	}
 
 	/**

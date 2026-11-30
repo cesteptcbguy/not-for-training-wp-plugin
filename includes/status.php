@@ -383,7 +383,8 @@ function notfortraining_extract_robots_block( $text ) {
 /**
  * Whether served robots.txt text carries the plugin's block for the
  * current mode: the marker line, the training group with Disallow: /, and
- * the search group with its expected last rule.
+ * the search group with its expected last rule ("Allow: /", or "Disallow: /"
+ * in "all" mode or when the text's "*" group blocks the whole site).
  *
  * @param string $text robots.txt.
  * @return bool
@@ -401,7 +402,12 @@ function notfortraining_robots_has_our_rules( $text ) {
 		$expect[] = array( $bots['training'], array( 'disallow', '/' ) );
 	}
 	if ( $bots['search'] ) {
-		$expect[] = array( $bots['search'], 'all' === $mode ? array( 'disallow', '/' ) : array( 'allow', '/' ) );
+		$last = array( 'disallow', '/' );
+		if ( 'all' !== $mode ) {
+			$rules = notfortraining_robots_search_rules( $text );
+			$last  = 'Allow: /' === end( $rules ) ? array( 'allow', '/' ) : $last;
+		}
+		$expect[] = array( $bots['search'], $last );
 	}
 
 	foreach ( $expect as $want ) {

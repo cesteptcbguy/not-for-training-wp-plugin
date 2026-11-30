@@ -23,9 +23,9 @@ add_action( 'send_headers', 'notfortraining_send_headers' );
  * discourage search engines is returned unchanged.
  *
  * In "training" mode the search group isn't just "Allow: /": a crawler that
- * matches its own group ignores the "*" group, so the group repeats the
- * admin and add-to-cart exceptions, specific rules first and "Allow: /" last,
- * so first-match and longest-match parsers read it the same way.
+ * matches its own group ignores the "*" group, so the group copies every
+ * Allow and Disallow rule the "*" group has at this point (core's admin
+ * rules, WooCommerce's, an SEO plugin's), then "Allow: /" last.
  *
  * @param string $output    robots.txt so far.
  * @param string $is_public The blog_public option ("1" or "0").
@@ -36,7 +36,7 @@ function notfortraining_robots_txt( $output, $is_public ) {
 		return $output;
 	}
 
-	$block = notfortraining_robots_block();
+	$block = notfortraining_robots_block( null, (string) $output );
 	if ( '' === $block ) {
 		return $output;
 	}
@@ -59,10 +59,13 @@ function notfortraining_robots_marker() {
  * line, the AI training group, then the AI search group. Empty in "off"
  * mode or when both lists are empty.
  *
- * @param string|null $mode "training", "all" or "off"; null for the setting.
+ * @param string|null $mode   "training", "all" or "off"; null for the setting.
+ * @param string|null $source The robots.txt the block goes after, whose "*"
+ *                            group the AI search group copies; null for the
+ *                            one WordPress builds now.
  * @return string
  */
-function notfortraining_robots_block( $mode = null ) {
+function notfortraining_robots_block( $mode = null, $source = null ) {
 	$mode = null === $mode ? notfortraining_get_option( 'robots_mode' ) : $mode;
 	if ( 'off' === $mode ) {
 		return '';
@@ -85,7 +88,7 @@ function notfortraining_robots_block( $mode = null ) {
 		} else {
 			$groups[] = "# AI search and user-requested fetches are permitted, same rules as search engines.\n"
 				. notfortraining_robots_user_agents( $bots['search'] )
-				. implode( "\n", notfortraining_robots_search_rules() ) . "\n";
+				. implode( "\n", notfortraining_robots_search_rules( $source ) ) . "\n";
 		}
 	}
 
@@ -175,24 +178,82 @@ function notfortraining_robots_user_agents( array $agents ) {
 }
 
 /**
- * Rules for the AI search group in "training" mode: the same exceptions
- * search engines get from the "*" group (core's admin rules, with the same
- * subdirectory prefix core uses, plus WooCommerce's add-to-cart rules),
- * then "Allow: /" last.
+ * The Allow and Disallow rules of every "*" group in robots.txt text, in
+ * order. RFC 9309 merges groups that name the same agent.
  *
+ * @param string $text robots.txt.
+ * @return array<int, array{0: string, 1: string}>
+ */
+function notfortraining_robots_star_rules( $text ) {
+	$rules = array();
+	foreach ( notfortraining_parse_robots_txt( $text ) as $group ) {
+		if ( in_array( '*', $group['agents'], true ) ) {
+			$rules = array_merge( $rules, $group['rules'] );
+		}
+	}
+	return $rules;
+}
+
+/**
+ * The robots.txt WordPress builds right now, without this plugin's block:
+ * core's lines from do_robots(), then every other robots_txt filter.
+ *
+ * @return string
+ */
+function notfortraining_virtual_robots_txt() {
+	$path    = (string) wp_parse_url( site_url(), PHP_URL_PATH );
+	$output  = "User-agent: *\n";
+	$output .= 'Disallow: ' . $path . "/wp-admin/\n";
+	$output .= 'Allow: ' . $path . "/wp-admin/admin-ajax.php\n";
+
+	$priority = has_filter( 'robots_txt', 'notfortraining_robots_txt' );
+	if ( false !== $priority ) {
+		remove_filter( 'robots_txt', 'notfortraining_robots_txt', $priority );
+	}
+	$output = (string) apply_filters( 'robots_txt', $output, '1' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's robots.txt filter, applied as do_robots() does.
+	if ( false !== $priority ) {
+		add_filter( 'robots_txt', 'notfortraining_robots_txt', $priority, 2 );
+	}
+	return $output;
+}
+
+/**
+ * Rules for the AI search group in "training" mode: a copy of the "*"
+ * group's rules, so AI search crawlers get exactly what search engines get
+ * (core's admin rules, WooCommerce's add-to-cart and upload folders, an SEO
+ * plugin's), then "Allow: /" last. Rules that already allow everything
+ * ("Allow: /", an empty "Disallow:") are left out, since "Allow: /" ends the
+ * group. If the "*" group blocks the whole site, so does the copy, and no
+ * "Allow: /" is added.
+ *
+ * @param string|null $source robots.txt to copy from; null for the one
+ *                            WordPress builds now.
  * @return string[]
  */
-function notfortraining_robots_search_rules() {
-	$path = (string) wp_parse_url( site_url(), PHP_URL_PATH );
-	$path = untrailingslashit( $path );
-
-	return array(
-		'Allow: ' . $path . '/wp-admin/admin-ajax.php',
-		'Disallow: ' . $path . '/wp-admin/',
-		'Disallow: /*?add-to-cart=',
-		'Disallow: /*?*add-to-cart=',
-		'Allow: /',
-	);
+function notfortraining_robots_search_rules( $source = null ) {
+	$source = null === $source ? notfortraining_virtual_robots_txt() : $source;
+	$lines  = array();
+	$blocks = false;
+	$opens  = false;
+	foreach ( notfortraining_robots_star_rules( $source ) as $rule ) {
+		list( $field, $value ) = $rule;
+		$all                   = in_array( $value, array( '/', '/*' ), true );
+		if ( 'allow' === $field && ( $all || '' === $value ) ) {
+			$opens = true;
+			continue;
+		}
+		if ( 'disallow' === $field && '' === $value ) {
+			continue;
+		}
+		if ( 'disallow' === $field && $all ) {
+			$blocks = true;
+		}
+		$lines[] = ( 'allow' === $field ? 'Allow: ' : 'Disallow: ' ) . $value;
+	}
+	if ( ! $blocks || $opens ) {
+		$lines[] = 'Allow: /';
+	}
+	return array_values( array_unique( $lines ) );
 }
 
 /**
