@@ -531,6 +531,7 @@ function notfortraining_check_search_open( array $context ) {
 	$blocked = notfortraining_status_result( $id, 'problem', 'blocked', __( "Search engines are blocked from your whole site. This plugin didn't do that. Check Settings > Reading and your SEO plugin.", 'not-for-training' ) );
 
 	if ( '0' === (string) get_option( 'blog_public' ) ) {
+		$blocked['message'] .= ' ' . __( "If this is a test or staging site, that's expected.", 'not-for-training' );
 		return $blocked;
 	}
 	if ( notfortraining_is_subdirectory_install() ) {

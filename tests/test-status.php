@@ -408,7 +408,9 @@ class NotForTraining_Test_Status extends NotForTraining_TestCase {
 	public function test_search_open_blog_public_zero() {
 		update_option( 'blog_public', '0' );
 		$this->responses['/robots.txt'] = $this->timeout();
-		$this->assertResult( 'problem', 'blocked', $this->check( 'search_open' ) );
+		$result                         = $this->check( 'search_open' );
+		$this->assertResult( 'problem', 'blocked', $result );
+		$this->assertSame( "Search engines are blocked from your whole site. This plugin didn't do that. Check Settings > Reading and your SEO plugin. If this is a test or staging site, that's expected.", $result['message'] );
 	}
 
 	/**
