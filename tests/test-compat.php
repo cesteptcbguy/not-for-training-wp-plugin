@@ -233,6 +233,7 @@ class NotForTraining_Test_Compat extends NotForTraining_TestCase {
 		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
 		notfortraining_enqueue_save_friction();
 		$printed = wp_scripts()->get_inline_script_tag( 'notfortraining-save-friction', 'after' );
-		$this->assertMatchesRegularExpression( '#<script data-no-defer="1" id="notfortraining-save-friction-js-after">#', $printed );
+		// Attribute order (and a type attribute) varies by WP version, so match the opening tag loosely.
+		$this->assertMatchesRegularExpression( '#<script(?=[^>]*\sdata-no-defer="1")(?=[^>]*\sid="notfortraining-save-friction-js-after")[^>]*>#', $printed );
 	}
 }
