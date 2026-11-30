@@ -250,4 +250,188 @@ class NotForTraining_Test_Uploads extends NotForTraining_TestCase {
 		$this->assertTrue( $this->has_gps( get_attached_file( $id ) ) );
 		wp_delete_attachment( $id, true );
 	}
+
+	/*
+	 * HEIC the server can't decode.
+	 */
+
+	/**
+	 * Temp files made by a test.
+	 *
+	 * @var string[]
+	 */
+	private $temp_files = array();
+
+	/**
+	 * Tear down: temp files, the decode cache and the editor filters.
+	 */
+	public function tear_down() {
+		foreach ( $this->temp_files as $file ) {
+			if ( is_file( $file ) ) {
+				unlink( $file );
+			}
+		}
+		$this->temp_files = array();
+		delete_transient( notfortraining_heic_decode_transient() );
+		remove_all_filters( 'wp_image_editors' );
+		parent::tear_down();
+	}
+
+	/**
+	 * Use one image editor class, with a fresh decode cache.
+	 *
+	 * @param string $editor Editor class.
+	 */
+	private function use_editor( $editor ) {
+		remove_all_filters( 'wp_image_editors' );
+		add_filter(
+			'wp_image_editors',
+			static function () use ( $editor ) {
+				return array( $editor );
+			}
+		);
+		delete_transient( notfortraining_heic_decode_transient() );
+		NotForTraining_No_Heic_Editor::$loads = 0;
+	}
+
+	/**
+	 * An upload as the prefilter sees it: a temp copy of $source, with
+	 * the name the browser sent.
+	 *
+	 * @param string $source Source file.
+	 * @param string $name   Uploaded name.
+	 * @param string $type   Type the browser claimed.
+	 * @return array
+	 */
+	private function upload_file( $source, $name, $type ) {
+		$tmp = wp_tempnam( 'notfortraining-upload' );
+		copy( $source, $tmp );
+		$this->temp_files[] = $tmp;
+		return array(
+			'name'     => $name,
+			'type'     => $type,
+			'tmp_name' => $tmp,
+			'error'    => 0,
+			'size'     => filesize( $tmp ),
+		);
+	}
+
+	/**
+	 * A real HEIC.
+	 *
+	 * @param string $name Uploaded name.
+	 * @return array
+	 */
+	private function heic_upload( $name = 'IMG_0001.HEIC' ) {
+		return $this->upload_file( NOTFORTRAINING_DIR . 'assets/heic-check.heic', $name, 'image/heic' );
+	}
+
+	/**
+	 * The shipped check file is a real, GPS-free HEIC.
+	 */
+	public function test_heic_check_asset() {
+		$data = file_get_contents( NOTFORTRAINING_DIR . 'assets/heic-check.heic' );
+		$this->assertLessThan( 4096, strlen( $data ) );
+		$this->assertTrue( notfortraining_is_heic_file( NOTFORTRAINING_DIR . 'assets/heic-check.heic' ) );
+		$this->assertSame( 'none', notfortraining_strip_gps_heic_data( $data )['status'] );
+	}
+
+	/**
+	 * Refused when it's HEIC, the cap is on and the server can't decode it,
+	 * on both upload paths, whatever the file is called.
+	 */
+	public function test_undecodable_heic_refused() {
+		$this->use_editor( 'NotForTraining_No_Heic_Editor' );
+		$message = "Your server can't convert iPhone photos (HEIC), so this one can't be resized to protect it. On your iPhone, go to Settings > Camera > Formats and choose Most Compatible, or save the photo as a JPEG first, then upload it again.";
+
+		$this->assertSame( $message, apply_filters( 'wp_handle_upload_prefilter', $this->heic_upload() )['error'] );
+		$this->assertSame( $message, apply_filters( 'wp_handle_sideload_prefilter', $this->heic_upload() )['error'] );
+		// Judged by contents, not the name or the claimed type.
+		$this->assertSame( $message, notfortraining_refuse_undecodable_heic( $this->upload_file( NOTFORTRAINING_DIR . 'assets/heic-check.heic', 'photo.jpg', 'image/jpeg' ) )['error'] );
+	}
+
+	/**
+	 * Any one condition missing lets it through unchanged.
+	 */
+	public function test_heic_allowed_unless_all_three_hold() {
+		// Cap off.
+		$this->use_editor( 'NotForTraining_No_Heic_Editor' );
+		$this->set_settings( array( 'max_image_size' => 0 ) );
+		$file = $this->heic_upload();
+		$this->assertSame( $file, notfortraining_refuse_undecodable_heic( $file ) );
+		$this->assertSame( 0, NotForTraining_No_Heic_Editor::$loads, 'The decode check is skipped with the cap off.' );
+
+		// Server decodes HEIC.
+		$this->set_settings( array( 'max_image_size' => 1600 ) );
+		$this->use_editor( 'NotForTraining_Fake_Imagick_Editor' );
+		$this->assertTrue( notfortraining_can_decode_heic() );
+		$file = $this->heic_upload();
+		$this->assertSame( $file, notfortraining_refuse_undecodable_heic( $file ) );
+
+		// Not HEIC, even if it's called .heic.
+		$this->use_editor( 'NotForTraining_No_Heic_Editor' );
+		$file = $this->upload_file( __DIR__ . '/fixtures/plain.jpg', 'photo.heic', 'image/heic' );
+		$this->assertSame( $file, notfortraining_refuse_undecodable_heic( $file ) );
+
+		// An earlier error is left alone.
+		$file          = $this->heic_upload();
+		$file['error'] = 'The uploaded file exceeds the upload_max_filesize directive in php.ini.';
+		$this->assertSame( $file, notfortraining_refuse_undecodable_heic( $file ) );
+	}
+
+	/**
+	 * JPEGs are never touched, and never trigger the decode check.
+	 */
+	public function test_jpeg_untouched() {
+		$this->use_editor( 'NotForTraining_No_Heic_Editor' );
+		$file = $this->upload_file( __DIR__ . '/fixtures/plain.jpg', 'photo.jpg', 'image/jpeg' );
+		$this->assertSame( $file, apply_filters( 'wp_handle_upload_prefilter', $file ) );
+		$this->assertSame( 0, NotForTraining_No_Heic_Editor::$loads );
+	}
+
+	/**
+	 * AVIF shares HEIF's container and mif1 brand, but isn't HEIC.
+	 */
+	public function test_avif_is_not_heic() {
+		$avif = pack( 'N', 32 ) . 'ftypavif' . pack( 'N', 0 ) . 'avifmif1miafMA1A' . str_repeat( "\0", 16 );
+		$tmp  = wp_tempnam( 'notfortraining-avif' );
+		file_put_contents( $tmp, $avif );
+		$this->temp_files[] = $tmp;
+		$this->assertFalse( notfortraining_is_heic_file( $tmp ) );
+		$this->assertFalse( notfortraining_is_heic_file( '/nonexistent/a.heic' ) );
+	}
+
+	/**
+	 * The decode check runs once, then comes from a day-long transient,
+	 * which is ignored after a plugin update.
+	 */
+	public function test_decode_check_cached() {
+		$this->use_editor( 'NotForTraining_No_Heic_Editor' );
+		$this->assertFalse( notfortraining_can_decode_heic() );
+		$this->assertFalse( notfortraining_can_decode_heic() );
+		$this->assertSame( 1, NotForTraining_No_Heic_Editor::$loads );
+
+		$cached = get_transient( notfortraining_heic_decode_transient() );
+		$this->assertSame(
+			array(
+				'version' => NOTFORTRAINING_VERSION,
+				'ok'      => false,
+			),
+			$cached
+		);
+		$this->assertLessThanOrEqual( time() + DAY_IN_SECONDS, (int) get_option( '_transient_timeout_' . notfortraining_heic_decode_transient() ) );
+		$this->assertGreaterThan( time() + DAY_IN_SECONDS - 60, (int) get_option( '_transient_timeout_' . notfortraining_heic_decode_transient() ) );
+
+		// Cached from an older version: checked again.
+		set_transient(
+			notfortraining_heic_decode_transient(),
+			array(
+				'version' => '0.0.1',
+				'ok'      => true,
+			),
+			DAY_IN_SECONDS
+		);
+		$this->assertFalse( notfortraining_can_decode_heic() );
+		$this->assertSame( 2, NotForTraining_No_Heic_Editor::$loads );
+	}
 }

@@ -636,7 +636,11 @@ function notfortraining_check_tdmrep( array $context ) {
 
 /**
  * 5. image_editor: WordPress makes sizes with Imagick (keeps EXIF, IPTC,
- * XMP) rather than GD (drops them).
+ * XMP) rather than GD (drops them), and, while the size cap is on, whether
+ * it can actually convert HEIC (iPhone photos). HEIC it can't convert is
+ * refused at upload, and the result counts the HEIC files already in the
+ * library that were never resized. With GD and no HEIC both are said,
+ * under the heic_unsupported reason.
  *
  * @return array|null
  */
@@ -646,13 +650,28 @@ function notfortraining_check_image_editor() {
 	if ( null === $editor ) {
 		return notfortraining_status_unknown( $id );
 	}
+
+	$result = null; // Some other editor: nothing to say about it.
 	if ( is_a( $editor, 'WP_Image_Editor_Imagick', true ) ) {
-		return notfortraining_status_result( $id, 'ok', 'imagick', __( 'Your server keeps copyright info in smaller copies of images.', 'not-for-training' ) );
+		$result = notfortraining_status_result( $id, 'ok', 'imagick', __( 'Your server keeps copyright info in smaller copies of images.', 'not-for-training' ) );
+	} elseif ( is_a( $editor, 'WP_Image_Editor_GD', true ) ) {
+		$result = notfortraining_status_result( $id, 'warn', 'gd', __( 'Your server makes smaller copies of images in a way that drops copyright info. Your original upload keeps it. Ask your host to turn on Imagick.', 'not-for-training' ) );
 	}
-	if ( is_a( $editor, 'WP_Image_Editor_GD', true ) ) {
-		return notfortraining_status_result( $id, 'warn', 'gd', __( 'Your server makes smaller copies of images in a way that drops copyright info. Your original upload keeps it. Ask your host to turn on Imagick.', 'not-for-training' ) );
+
+	if ( notfortraining_image_cap() <= 0 || notfortraining_can_decode_heic() ) {
+		return $result;
 	}
-	return null; // Some other editor: nothing to say about it.
+
+	$message = __( "Your server can't convert iPhone photos (HEIC). The plugin will stop those uploads and explain how to send a JPEG instead.", 'not-for-training' );
+	$count   = notfortraining_count_unresized_heic();
+	if ( $count > 0 ) {
+		/* translators: %s: number of HEIC images already in the Media Library. */
+		$message .= ' ' . sprintf( _n( "%s iPhone photo already on your site wasn't resized.", "%s iPhone photos already on your site weren't resized.", $count, 'not-for-training' ), number_format_i18n( $count ) );
+	}
+	if ( $result && 'gd' === $result['reason'] ) {
+		$message = $result['message'] . ' ' . $message;
+	}
+	return notfortraining_status_result( $id, 'warn', 'heic_unsupported', $message );
 }
 
 /**

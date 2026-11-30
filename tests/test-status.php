@@ -56,6 +56,8 @@ class NotForTraining_Test_Status extends NotForTraining_TestCase {
 	 */
 	public function tear_down() {
 		remove_filter( 'pre_http_request', array( $this, 'mock_http' ), 10 );
+		remove_all_filters( 'wp_image_editors' );
+		delete_transient( notfortraining_heic_decode_transient() );
 		remove_filter( 'notfortraining_physical_robots_paths', array( $this, 'physical_paths' ) );
 		if ( is_file( $this->root . '/robots.txt' ) ) {
 			unlink( $this->root . '/robots.txt' );
@@ -560,26 +562,100 @@ class NotForTraining_Test_Status extends NotForTraining_TestCase {
 	 * @return void
 	 */
 	public function test_image_editor() {
-		$editors = static function () {
-			return array( 'NotForTraining_Fake_Imagick_Editor' );
-		};
-		add_filter( 'wp_image_editors', $editors );
+		$this->use_editor( 'NotForTraining_Fake_Imagick_Editor' );
 		$this->assertResult( 'ok', 'imagick', $this->check( 'image_editor' ) );
-		remove_filter( 'wp_image_editors', $editors );
 
-		$gd = static function () {
-			return array( 'WP_Image_Editor_GD' );
-		};
-		add_filter( 'wp_image_editors', $gd );
+		// GD can't convert HEIC either; with the cap off that isn't said.
+		$this->set_settings( array( 'max_image_size' => 0 ) );
+		$this->use_editor( 'WP_Image_Editor_GD' );
 		$result = $this->check( 'image_editor' );
-		remove_filter( 'wp_image_editors', $gd );
 		$this->assertResult( 'warn', 'gd', $result );
 		$this->assertSame( 'Your server makes smaller copies of images in a way that drops copyright info. Your original upload keeps it. Ask your host to turn on Imagick.', $result['message'] );
 
-		add_filter( 'wp_image_editors', '__return_empty_array' );
+		$this->use_editor( null );
+		$this->assertResult( 'unknown', 'unreachable', $this->check( 'image_editor' ) );
+	}
+
+	/**
+	 * Use one image editor class (none if null), with a fresh decode cache.
+	 *
+	 * @param string|null $editor Editor class.
+	 */
+	private function use_editor( $editor ) {
+		remove_all_filters( 'wp_image_editors' );
+		add_filter(
+			'wp_image_editors',
+			static function () use ( $editor ) {
+				return $editor ? array( $editor ) : array();
+			}
+		);
+		delete_transient( notfortraining_heic_decode_transient() );
+	}
+
+	/**
+	 * A HEIC/HEIF attachment, with or without generated sizes.
+	 *
+	 * @param string $mime  Mime type.
+	 * @param bool   $sizes Whether it has sizes.
+	 * @return int Attachment ID.
+	 */
+	private function heic_attachment( $mime, $sizes ) {
+		$id = self::factory()->attachment->create_object( 'photo.heic', 0, array( 'post_mime_type' => $mime ) );
+		wp_update_attachment_metadata(
+			$id,
+			array(
+				'width'  => 4032,
+				'height' => 3024,
+				'file'   => 'photo.heic',
+				'sizes'  => $sizes ? array(
+					'thumbnail' => array(
+						'file'      => 'photo-150x150.jpg',
+						'width'     => 150,
+						'height'    => 150,
+						'mime-type' => 'image/jpeg',
+					),
+				) : array(),
+			)
+		);
+		return $id;
+	}
+
+	/**
+	 * Server lists HEIC but can't decode it: warn, and count the HEIC
+	 * uploads already stored without sizes.
+	 */
+	public function test_image_editor_heic_unsupported() {
+		$this->use_editor( 'NotForTraining_No_Heic_Editor' );
+		$base   = "Your server can't convert iPhone photos (HEIC). The plugin will stop those uploads and explain how to send a JPEG instead.";
 		$result = $this->check( 'image_editor' );
-		remove_filter( 'wp_image_editors', '__return_empty_array' );
-		$this->assertResult( 'unknown', 'unreachable', $result );
+		$this->assertResult( 'warn', 'heic_unsupported', $result );
+		$this->assertSame( $base, $result['message'] );
+
+		// Converted ones (with sizes) and other types don't count.
+		$this->heic_attachment( 'image/heic', true );
+		self::factory()->attachment->create_object( 'photo.jpg', 0, array( 'post_mime_type' => 'image/jpeg' ) );
+		$this->assertSame( $base, $this->check( 'image_editor' )['message'] );
+
+		$this->heic_attachment( 'image/heic', false );
+		$this->assertSame( $base . " 1 iPhone photo already on your site wasn't resized.", $this->check( 'image_editor' )['message'] );
+
+		$this->heic_attachment( 'image/heif', false );
+		self::factory()->attachment->create_object( 'old.heic', 0, array( 'post_mime_type' => 'image/heic' ) ); // No metadata at all.
+		$this->assertSame( $base . " 3 iPhone photos already on your site weren't resized.", $this->check( 'image_editor' )['message'] );
+
+		// The cap off: nothing is refused, so nothing to say.
+		$this->set_settings( array( 'max_image_size' => 0 ) );
+		$this->assertResult( 'ok', 'imagick', $this->check( 'image_editor' ) );
+	}
+
+	/**
+	 * GD without HEIC: both are said.
+	 */
+	public function test_image_editor_gd_and_heic_unsupported() {
+		$this->use_editor( 'WP_Image_Editor_GD' );
+		$result = $this->check( 'image_editor' );
+		$this->assertResult( 'warn', 'heic_unsupported', $result );
+		$this->assertSame( "Your server makes smaller copies of images in a way that drops copyright info. Your original upload keeps it. Ask your host to turn on Imagick. Your server can't convert iPhone photos (HEIC). The plugin will stop those uploads and explain how to send a JPEG instead.", $result['message'] );
 	}
 
 	/*

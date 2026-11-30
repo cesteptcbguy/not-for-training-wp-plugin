@@ -66,7 +66,7 @@ After you activate the plugin, a notice appears on the Plugins screen and the se
 When "Remove location data from new photos" is on:
 
 * **JPEG:** GPS is removed from the EXIF data and from the XMP data. Everything else stays, including copyright, artist, camera details, IPTC and color profiles.
-* **HEIC and HEIF:** iPhone photos are often HEIC files. If your server can convert them, WordPress makes a JPEG and keeps the original .heic file at a public address. If it can't, the .heic file is the image. Either way, the plugin clears GPS in the .heic file. It changes only the GPS bytes, so the file stays the same size and still opens normally.
+* **HEIC and HEIF:** iPhone photos are often HEIC files. If your server can convert them, WordPress makes a JPEG and keeps the original .heic file at a public address. If it can't, the plugin stops the upload while the image size cap is on, and explains how to send a JPEG instead; with the cap off, the .heic file is the image. Either way, the plugin clears GPS in the .heic file. It changes only the GPS bytes, so the file stays the same size and still opens normally.
 * **Generated sizes:** After WordPress makes its smaller copies, the plugin checks each one, plus the main file and the kept original, and clears any GPS left in them.
 
 The image itself is never re-encoded. If a file looks damaged or unusual, the plugin leaves it alone.

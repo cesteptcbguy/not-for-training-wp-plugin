@@ -15,6 +15,8 @@ add_filter( 'max_srcset_image_width', 'notfortraining_max_srcset_image_width', 9
 add_filter( 'wp_handle_upload', 'notfortraining_handle_upload_strip_gps' );
 add_filter( 'wp_generate_attachment_metadata', 'notfortraining_delete_original_image', 10, 3 );
 add_filter( 'wp_generate_attachment_metadata', 'notfortraining_strip_gps_generated_files', 20, 3 );
+add_filter( 'wp_handle_upload_prefilter', 'notfortraining_refuse_undecodable_heic' );
+add_filter( 'wp_handle_sideload_prefilter', 'notfortraining_refuse_undecodable_heic' );
 
 /**
  * The image cap in px, or 0 when it's off.
@@ -190,4 +192,128 @@ function notfortraining_strip_gps_attachment_files( $attachment_id, array $metad
 		$results[ $file ] = notfortraining_strip_gps_file( $file, $format );
 	}
 	return $results;
+}
+
+/**
+ * Transient that caches whether this server can decode HEIC.
+ *
+ * @return string
+ */
+function notfortraining_heic_decode_transient() {
+	return 'notfortraining_heic_decode';
+}
+
+/**
+ * Whether this server can actually open a HEIC file, not just whether it
+ * says it can. Some hosts' ImageMagick lists HEIC but fails with
+ * "Unsupported codec" on load, so wp_image_editor_supports() is true while
+ * every HEIC upload is stored full size with no smaller copies. This loads
+ * a tiny HEIC shipped with the plugin (assets/heic-check.heic; only read,
+ * never changed) the way an upload would.
+ *
+ * Cached for a day. The cached answer records the plugin version, so an
+ * update (however it's installed) checks again.
+ *
+ * @return bool
+ */
+function notfortraining_can_decode_heic() {
+	$cached = get_transient( notfortraining_heic_decode_transient() );
+	if ( is_array( $cached ) && NOTFORTRAINING_VERSION === ( $cached['version'] ?? '' ) ) {
+		return ! empty( $cached['ok'] );
+	}
+
+	$ok     = false;
+	$editor = wp_get_image_editor( NOTFORTRAINING_DIR . 'assets/heic-check.heic' );
+	if ( ! is_wp_error( $editor ) && true === $editor->load() ) {
+		$size = $editor->get_size();
+		$ok   = ! empty( $size['width'] ) && ! empty( $size['height'] );
+	}
+
+	set_transient(
+		notfortraining_heic_decode_transient(),
+		array(
+			'version' => NOTFORTRAINING_VERSION,
+			'ok'      => $ok,
+		),
+		DAY_IN_SECONDS
+	);
+	return $ok;
+}
+
+/**
+ * Whether a file is HEIC/HEIF by its contents, whatever its name. AVIF uses
+ * the same container (and the mif1 brand), so it's ruled out by brand.
+ *
+ * @param string $file Path.
+ * @return bool
+ */
+function notfortraining_is_heic_file( $file ) {
+	if ( ! is_string( $file ) || '' === $file || ! is_readable( $file ) ) {
+		return false;
+	}
+	$head = file_get_contents( $file, false, null, 0, 4096 ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local temp file, first bytes only.
+	if ( ! is_string( $head ) || ! notfortraining_is_heif_ftyp( $head ) ) {
+		return false;
+	}
+	$size = notfortraining_read_uint( $head, 0, 4, false );
+	for ( $i = 8; $i + 4 <= $size; $i += 4 ) {
+		if ( in_array( substr( $head, $i, 4 ), array( 'avif', 'avis' ), true ) ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/**
+ * Refuse a HEIC/HEIF upload the server can't decode while the size cap is
+ * on: WordPress would keep it full size, with no resized copies, and the
+ * cap would never apply. With the cap off it goes through as before.
+ *
+ * Runs for media uploads and for sideloads (the REST API's raw-body
+ * uploads, media_sideload_image()).
+ *
+ * @param array{name?: string, tmp_name?: string, error?: mixed} $file Uploaded file.
+ * @return array
+ */
+function notfortraining_refuse_undecodable_heic( $file ) {
+	if ( ! is_array( $file ) || ! empty( $file['error'] ) || empty( $file['tmp_name'] ) ) {
+		return $file;
+	}
+	if ( notfortraining_image_cap() <= 0 || ! notfortraining_is_heic_file( $file['tmp_name'] ) || notfortraining_can_decode_heic() ) {
+		return $file;
+	}
+	$file['error'] = __( "Your server can't convert iPhone photos (HEIC), so this one can't be resized to protect it. On your iPhone, go to Settings > Camera > Formats and choose Most Compatible, or save the photo as a JPEG first, then upload it again.", 'not-for-training' );
+	return $file;
+}
+
+/**
+ * How many HEIC/HEIF attachments have no generated sizes, i.e. are stored
+ * only as the uploaded file.
+ *
+ * @return int
+ */
+function notfortraining_count_unresized_heic() {
+	$ids = get_posts(
+		array(
+			'post_type'              => 'attachment',
+			'post_status'            => 'any',
+			'post_mime_type'         => array( 'image/heic', 'image/heif' ),
+			'fields'                 => 'ids',
+			'posts_per_page'         => -1,
+			'no_found_rows'          => true,
+			'update_post_term_cache' => false,
+		)
+	);
+	if ( ! $ids ) {
+		return 0;
+	}
+	update_meta_cache( 'post', $ids );
+	$count = 0;
+	foreach ( $ids as $id ) {
+		$meta = wp_get_attachment_metadata( $id );
+		if ( empty( $meta['sizes'] ) ) {
+			++$count;
+		}
+	}
+	return $count;
 }

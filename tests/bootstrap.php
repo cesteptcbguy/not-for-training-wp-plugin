@@ -34,3 +34,4 @@ require_once __DIR__ . '/class-notfortraining-testcase.php';
 require_once __DIR__ . '/class-notfortraining-exif-keeping-editor.php';
 require_once __DIR__ . '/class-notfortraining-redirect-exception.php';
 require_once __DIR__ . '/class-notfortraining-fake-imagick-editor.php';
+require_once __DIR__ . '/class-notfortraining-no-heic-editor.php';

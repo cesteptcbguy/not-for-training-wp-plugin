@@ -37,11 +37,12 @@ class NotForTraining_Fake_Imagick_Editor extends WP_Image_Editor_Imagick {
 	}
 
 	/**
-	 * Loads without touching Imagick.
+	 * Loads without touching Imagick, as a 16x16 image.
 	 *
 	 * @return true
 	 */
 	public function load() {
+		$this->update_size( 16, 16 );
 		return true;
 	}
 }
