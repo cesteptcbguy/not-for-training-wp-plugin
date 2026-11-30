@@ -168,7 +168,7 @@ No. The size limit and location removal apply to new uploads only.
 
 = What happens when I delete the plugin? =
 
-Its settings are removed. Images it changed stay as they are.
+Its settings and everything else it stored are removed. Images it changed stay as they are.
 
 == Screenshots ==
 

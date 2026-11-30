@@ -1,7 +1,7 @@
 <?php
 /**
- * Uninstall: remove the plugin's options, on every site of a network, and
- * its user meta.
+ * Uninstall: remove the plugin's options and transients, on every site of
+ * a network, and its user meta. Page caches aren't purged.
  * Uploaded files the plugin changed (GPS stripped, originals deleted) stay
  * as they are.
  *
@@ -11,12 +11,17 @@
 defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 
 /**
- * Delete this site's options.
+ * Delete this site's options and transients. The plugin's code isn't
+ * loaded during uninstall, so the names are spelled out here.
  */
 function notfortraining_uninstall_site() {
 	delete_option( 'notfortraining_settings' );
 	delete_option( 'notfortraining_rewrite_version' );
 	delete_option( 'notfortraining_setup_notice' );
+
+	delete_transient( 'notfortraining_status' );       // Status check results.
+	delete_transient( 'notfortraining_cache_purged' ); // Time of the last page cache purge.
+	delete_transient( 'notfortraining_heic_decode' );  // Whether the server can decode HEIC.
 }
 
 // Notice dismissals are user meta, shared by every site of a network.
